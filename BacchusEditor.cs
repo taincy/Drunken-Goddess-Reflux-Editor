@@ -16,7 +16,7 @@ class Save {
  public Dictionary<string,int> ends=new Dictionary<string,int>();
  public List<int> drinks=new List<int>();
  public static string[] fields="Coins LP AlcoholMax PersistentAlcoholMaxBonus InitialActiveTrickCount PlayerLevel TotalXP GameLevel LevelWinCount ClearRoundIndex OneNightCount PlayerAlcohol RemainingSearchCount MaxSearchCount".Split();
- public static string[] titles="金币 LP 酒量上限 初始诡计数 玩家等级 总经验 游戏等级 胜利次数 通关轮次索引 OneNight计数 探索·当前酒量 探索·剩余次数 探索·上限".Split();
+ public static string[] titles="金币 剩余生命数量 酒量上限 初始诡计数 玩家等级 总经验 游戏等级 胜利次数 通关轮次索引 OneNight计数 探索·当前酒量 探索·剩余次数 探索·上限".Split();
  public const string soul="AcquiredSoulCounts", drink="UnlockedDrinkIDs", rank="SkillItemRanks";
  public static void Check(bool ok,string msg=null){if(!ok)throw new InvalidDataException(msg??Lang.T("不支持的存档结构或数据已损坏","Unsupported or damaged save file."));}
  int I(int p){return BitConverter.ToInt32(bytes,p);}
@@ -69,6 +69,8 @@ class Save {
  }
  // UE5 can omit fields whose values match class defaults. Insert only explicitly edited integers.
  public Save Patch(Dictionary<string,int> edits){
+     int lives;
+     if(edits.TryGetValue("LP",out lives))Check(lives>=0&&lives<=3,Lang.T("剩余生命数量范围为 0–3。","Lives must be between 0 and 3."));
      // A new save may have no rank map at all. Omit locked entries instead of persisting a zero key.
      var changes=edits.Where(x=>x.Key.StartsWith("rank")).ToList();
      if(changes.Count>0){
@@ -87,7 +89,7 @@ class Save {
      using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
          Action<string> name=x=>{w.Write(x.Length+1);w.Write(Encoding.ASCII.GetBytes(x));w.Write((byte)0);};
          foreach(var pair in edits.Where(x=>!offsets.ContainsKey(x.Key))){
-             Check(new[]{"PlayerLevel","TotalXP","PersistentAlcoholMaxBonus","AlcoholMax","GameLevel","LevelWinCount"}.Contains(pair.Key));
+             Check(new[]{"PlayerLevel","TotalXP","PersistentAlcoholMaxBonus","AlcoholMax","GameLevel","LevelWinCount","LP"}.Contains(pair.Key));
              name(pair.Key);name("IntProperty");w.Write(0);w.Write(4);w.Write((byte)0);w.Write(pair.Value);
          }
          if(stream.Length>0){
@@ -172,7 +174,7 @@ class Lite:Form {
     }
     public Lite(bool run){
         if(run)ReadLanguage();
-        Text=Lang.T("酒鬼女神的酒诡修改器  v1.1.0","Drunken Goddess Reflux Editor  v1.1.0"); Font=new Font("Microsoft YaHei UI",10);
+        Text=Lang.T("酒鬼女神的酒诡修改器  v1.1.1","Drunken Goddess Reflux Editor  v1.1.1"); Font=new Font("Microsoft YaHei UI",10);
         ForeColor=dark;BackColor=Color.FromArgb(243,244,248);
         ClientSize=new Size(815,Math.Min(756,Screen.PrimaryScreen.WorkingArea.Height-60));
         MinimumSize=new Size(780,540);StartPosition=FormStartPosition.CenterScreen;
@@ -194,7 +196,7 @@ class Lite:Form {
         page.Controls.Add(Bar(apply,slot,load,reminder),0,3);
         page.Controls.Add(status,0,4);
         Action render=()=>{
-            Text=Lang.T("酒鬼女神的酒诡修改器","Drunken Goddess Reflux Editor")+"  v1.1.0";
+            Text=Lang.T("酒鬼女神的酒诡修改器","Drunken Goddess Reflux Editor")+"  v1.1.1";
             title.Text="   "+Text;
             open.Text=Lang.T("选择存档文件","Open save");reload.Text=Lang.T("重新读取","Reload");
             apply.Text=Lang.T("保存修改","Apply");slot.Text=Lang.T("存档","Save slot");load.Text=Lang.T("读档","Load");
@@ -244,6 +246,7 @@ class Lite:Form {
     static readonly int[] drinkFor={0,0,0,0,90,60,80,110,50,70,100};
     static bool Available(Save save,int id){return id<=3||save.drinks.Contains(drinkFor[id]);}
     int Original(string key){
+        if(key=="LP"&&s.vals.ContainsKey(key))return Math.Max(0,Math.Min(3,s.vals[key]));
         if(key=="GameLevel"&&!s.vals.ContainsKey(key))return 1;
         if(key=="NextRound")return checked(Original("LevelWinCount")+1);
         if(key=="PlayerLevel"&&!s.vals.ContainsKey(key)&&s.vals.ContainsKey("TotalXP"))return LevelAt(s.vals["TotalXP"]);
@@ -332,9 +335,9 @@ class Lite:Form {
     const string Initial="InitialActiveTrickCount";
 
     void AddNumber(FlowLayoutPanel p,string key,string label,bool rank){
-        if(!s.vals.ContainsKey(key)&&!new[]{"PlayerLevel","TotalXP",Bonus,"AlcoholMax"}.Contains(key))return;
+        if(!s.vals.ContainsKey(key)&&!new[]{"PlayerLevel","TotalXP",Bonus,"AlcoholMax","LP"}.Contains(key))return;
         int v=Original(key);
-        var n=new NumericUpDown{Width=88,Maximum=key==Initial?Math.Max(9,v):key=="PlayerLevel"?Math.Max(20,v):int.MaxValue,Minimum=key==Initial?Math.Min(0,v):key==Bonus?int.MinValue:Math.Min(v,key=="PlayerLevel"?1:0),Value=v,TextAlign=HorizontalAlignment.Center};
+        var n=new NumericUpDown{Width=88,Maximum=key=="LP"?3:key==Initial?Math.Max(9,v):key=="PlayerLevel"?Math.Max(20,v):int.MaxValue,Minimum=key=="LP"?0:key==Initial?Math.Min(0,v):key==Bonus?int.MinValue:Math.Min(v,key=="PlayerLevel"?1:0),Value=v,TextAlign=HorizontalAlignment.Center};
         n.ValueChanged+=(o,e)=>{n.BackColor=n.Value==v?Color.White:Color.LemonChiffon;};
         n.Margin=new Padding(3,1,3,1);var row=Bar(Txt(label,rank?116:135,24),n);row.Dock=DockStyle.None;row.Width=rank?222:238;row.Height=rank?30:34;row.Margin=Padding.Empty;
         p.Controls.Add(row);nums.Add(key,n);
@@ -376,7 +379,9 @@ class Lite:Form {
             WatchTyping(nums["PlayerLevel"]);WatchTyping(nums["TotalXP"]);WatchTyping(nums[Bonus]);
             UpdateLabels();
             stat.Controls.Add(Txt(Lang.T("总酒量只读，按基础酒量与加成合计。等级每升一级，预计基础酒量增加 1。","Capacity ≈ base + bonus. Each level adds about 1 to base capacity."),294,53));
-            AddNumber(stat,"LP","LP",false);
+            AddNumber(stat,"LP",Lang.T("剩余生命数量","Lives left"),false);
+            if(s.vals.ContainsKey("LP") && s.vals["LP"]!=Original("LP"))
+                stat.Controls.Add(Txt(Lang.T("原值超出 0–3，未调整时保留原值。","Outside 0–3. Unedited value is preserved."),328,42));
             AddNumber(stat,Initial,Lang.T("初始手牌（0–9）","Initial hand (0–9)"),false);
             if(nums.ContainsKey(Initial)){
                 var n=nums[Initial];
